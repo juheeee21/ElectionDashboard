@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Indian Election Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* A little bit of style to make it look cleaner */
+        body { font-family: sans-serif; margin: 20px; }
+        .chart-container { 
+            width: 45%; 
+            margin: 15px; 
+            float: left; 
+            border: 1px solid #eee; 
+            padding: 10px; 
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.1);
+        }
+        h1, h2 { text-align: center; }
+        .search-container {
+            width: 90%;
+            margin: 15px;
+            clear: both;
+            padding-top: 20px;
+        }
+        #searchInput { width: 100%; padding: 8px; font-size: 16px; }
+        table { width:100%; margin-top: 10px; border-collapse: collapse; }
+        th, td { border: 1px solid #ddd; padding: 8px; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+        th { background-color: #f2f2f2; }
+    </style>
+</head>
+<body>
+    <h1>Indian Election Dashboard (1991-2019)</h1>
+
+    <div class="chart-container">
+        <h2>Party-wise Seat Share (2019)</h2>
+        <canvas id="partySeatChart"></canvas>
+    </div>
+
+    <div class="chart-container">
+        <h2>Gender Representation Over Time</h2>
+        <canvas id="genderLineChart"></canvas>
+    </div>
+
+    <div class="chart-container">
+        <h2>Top Parties by Vote Share (%)</h2>
+        <canvas id="voteShareDonutChart"></canvas>
+    </div>
+
+    <div class="chart-container">
+        <h2>Margin of Victory Distribution</h2>
+        <canvas id="victoryMarginHistogram"></canvas>
+    </div>
+
+    <div class="search-container">
+        <h2>Search by Candidate or Constituency</h2>
+        <input type="text" id="searchInput" placeholder="Type a name or constituency...">
+        
+        <table id="resultsTable">
+            <thead>
+                <tr>
+                    <th>Year</th>
+                    <th>State</th>
+                    <th>Constituency</th>
+                    <th>Candidate</th>
+                    <th>Party</th>
+                    <th>Position</th>
+                    <th>Votes</th>
+                </tr>
+            </thead>
+            <tbody id="resultsBody">
+                </tbody>
+        </table>
+    </div>
+
+
+    <script>
+        // --- Task C-f: Search Functionality ---
+        // We need to access allData outside of loadDashboard, so let's declare it outside
+        let allDataForSearch = []; 
+
+        // Get references to our HTML elements
+        const searchInput = document.getElementById('searchInput');
+        const resultsBody = document.getElementById('resultsBody');
+        
+        // This makes sure our code only runs *after* the HTML page is fully loaded
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log("Dashboard Loaded!");
+            loadDashboard();
+        });
+
+        // 1. Define a function to fetch and draw charts
+        async function loadDashboard() {
+            
+            // --- Chart 1: Party-wise Seat Share (Task C-a) ---
+            // Fetch data for all winners (Position=1) from the 2019 election
+            const response = await fetch('http://127.0.0.1:5000/api/data?year=2019&position=1');
+            const data = await response.json();
+            
+            // 1. Process the data: Count seats for each party
+            const seatCounts = {};
+            data.forEach(winner => {
+                const party = winner.Party;
+                seatCounts[party] = (seatCounts[party] || 0) + 1;
+            });
+            
+            // 2. Prepare data for Chart.js
+            const sortedParties = Object.entries(seatCounts)
+                                      .sort(([,a],[,b]) => b - a);
+            const topParties = sortedParties.slice(0, 10);
+            const partyLabels = topParties.map(entry => entry[0]);
+            const partyData = topParties.map(entry => entry[1]);
+
+            // 3. Get the canvas "context" (the place to draw)
+            const ctxParty = document.getElementById('partySeatChart').getContext('2d');
+            
+            // 4. Create the chart
+            new Chart(ctxParty, {
+                type: 'bar',
+                data: {
+                    labels: partyLabels,
+                    datasets: [{
+                        label: 'Seats Won in 2019',
+                        data: partyData,
+                        backgroundColor: 'rgba(54, 162, 235, 0.6)'
+                    }]
+                },
+                options: {
+                    indexAxis: 'y', // Horizontal bar chart
+                    responsive: true
+                }
+            });
+
+            // --- Fetch ALL Data for the other charts ---
+            const allDataResponse = await fetch('http://127.0.0.1:5000/api/data');
+            const allData = await allDataResponse.json();
+            allDataForSearch = allData; // Store the data for searching
+            
+
+            // --- Chart 2: Gender Representation Over Time (Task C-c) ---
+            const genderByYear = {};
+            allData.forEach(candidate => {
+                const year = candidate.Year;
+                const sex = candidate.Sex;
+                if (!genderByYear[year]) {
+                    genderByYear[year] = { 'M': 0, 'F': 0, 'O': 0, 'Unknown': 0 };
+                }
+                if (genderByYear[year][sex] !== undefined) {
+                    genderByYear[year][sex]++;
+                }
+            });
+
+            const yearLabels = Object.keys(genderByYear).sort();
+            const femaleCounts = yearLabels.map(year => genderByYear[year]['F']);
+            const maleCounts = yearLabels.map(year => genderByYear[year]['M']);
+            const ctxGender = document.getElementById('genderLineChart').getContext('2d');
+
+            new Chart(ctxGender, {
+                type: 'line',
+                data: {
+                    labels: yearLabels,
+                    datasets: [
+                        {
+                            label: 'Female Candidates',
+                            data: femaleCounts,
+                            borderColor: 'rgba(255, 99, 132, 1)',
+                            backgroundColor: 'rgba(255, 99, 132, 0.2)',
+                            fill: true
+                        },
+                        {
+                            label: 'Male Candidates',
+                            data: maleCounts,
+                            borderColor: 'rgba(54, 162, 235, 1)',
+                            backgroundColor: 'rgba(54, 162, 235, 0.2)',
+                            fill: true
+                        }
+                    ]
+                },
+                options: { responsive: true, scales: { y: { beginAtZero: true } } }
+            });
+
+
+            // --- Chart 3: Top Parties by Vote Share (%) (Task C-d) ---
+            const totalVotesByParty = {};
+            let grandTotalVotes = 0;
+            
+            allData.forEach(candidate => {
+                const party = candidate.Party;
+                const votes = candidate.Votes;
+                if (typeof votes === 'number' && !isNaN(votes)) {
+                    totalVotesByParty[party] = (totalVotesByParty[party] || 0) + votes;
+                    grandTotalVotes += votes;
+                }
+            });
+
+            const sortedVoteShare = Object.entries(totalVotesByParty).sort(([,a],[,b]) => b - a);
+            const topPartiesVote = sortedVoteShare.slice(0, 7);
+            const otherPartiesVote = sortedVoteShare.slice(7);
+            const otherVotesTotal = otherPartiesVote.reduce((sum, [, votes]) => sum + votes, 0);
+
+            const donutLabels = topPartiesVote.map(entry => entry[0]);
+            const donutData = topPartiesVote.map(entry => entry[1]);
+            donutLabels.push('Others');
+            donutData.push(otherVotesTotal);
+
+            const ctxDonut = document.getElementById('voteShareDonutChart').getContext('2d');
+            new Chart(ctxDonut, {
+                type: 'doughnut',
+                data: {
+                    labels: donutLabels,
+                    datasets: [{
+                        label: 'Total Vote Share (1991-2019)',
+                        data: donutData,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.label || '';
+                                    const value = context.raw || 0;
+                                    const percentage = ((value / grandTotalVotes) * 100).toFixed(2);
+                                    return `${label}: ${percentage}%`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            
+
+            // --- Chart 4: Margin of Victory Distribution (Task C-e) ---
+            const margins = allData
+                .filter(candidate => candidate.Position === 1)
+                .map(winner => winner.Margin_Percentage);
+
+            const bins = [0, 5, 10, 15, 20, 25, 30, 40, 50, 100];
+            const binLabels = ['0-5%', '5-10%', '10-15%', '15-20%', '20-25%', '25-30%', '30-40%', '40-50%', '50%+'];
+            const binCounts = new Array(binLabels.length).fill(0);
+
+            margins.forEach(margin => {
+                for (let i = 0; i < bins.length - 1; i++) {
+                    if (margin >= bins[i] && margin < bins[i+1]) {
+                        binCounts[i]++;
+                        break;
+                    }
+                }
+            });
+
+            const ctxHistogram = document.getElementById('victoryMarginHistogram').getContext('2d');
+            new Chart(ctxHistogram, {
+                type: 'bar',
+                data: {
+                    labels: binLabels,
+                    datasets: [{
+                        label: 'Number of Constituencies',
+                        data: binCounts,
+                        backgroundColor: 'rgba(75, 192, 192, 0.6)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        x: { barPercentage: 1.0, categoryPercentage: 1.0 },
+                        y: { beginAtZero: true, title: { display: true, text: 'Number of Constituencies' } }
+                    }
+                }
+            });
+        } // End of loadDashboard()
+
+
+        // --- Search Functionality ---
+        searchInput.addEventListener('keyup', (e) => {
+            const searchTerm = e.target.value.toLowerCase();
+            
+            if (searchTerm.length < 3) {
+                resultsBody.innerHTML = '<tr><td colspan="7">Type at least 3 characters to search...</td></tr>';
+                return;
+            }
+
+            const filteredData = allDataForSearch.filter(row => {
+                return (
+                    row.Candidate.toLowerCase().includes(searchTerm) ||
+                    row.Constituency_Name.toLowerCase().includes(searchTerm)
+                );
+            });
+            
+            updateResultsTable(filteredData.slice(0, 50));
+        });
+
+        function updateResultsTable(data) {
+            resultsBody.innerHTML = ''; // Clear old results
+            
+            if (data.length === 0) {
+                resultsBody.innerHTML = '<tr><td colspan="7">No results found.</td></tr>';
+                return;
+            }
+
+            data.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${row.Year}</td>
+                    <td>${row.State_Name}</td>
+                    <td>${row.Constituency_Name}</td>
+                    <td>${row.Candidate}</td>
+                    <td>${row.Party}</td>
+                    <td>${row.Position}</td>
+                    <td>${row.Votes}</td>
+                `;
+                resultsBody.appendChild(tr);
+            });
+        }
+
+    </script>
+
+</body>
+</html>
